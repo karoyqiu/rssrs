@@ -221,13 +221,16 @@ async fn fetch(
   }
 
   let channel = Channel::read_from(&content[..]).map_err(|err| {
-    match save_failed_response(seed.id, &content) {
-      Ok(path) => warn!(
-        "Failed response for {} saved to {}",
-        seed.name,
-        path.display()
-      ),
-      Err(save_err) => warn!("Failed to save response for {}: {}", seed.name, save_err),
+    // Dumping responses to disk is a debugging aid only.
+    if cfg!(debug_assertions) {
+      match save_failed_response(seed.id, &content) {
+        Ok(path) => warn!(
+          "Failed response for {} saved to {}",
+          seed.name,
+          path.display()
+        ),
+        Err(save_err) => warn!("Failed to save response for {}: {}", seed.name, save_err),
+      }
     }
     err
   })?;
