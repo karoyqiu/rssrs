@@ -1,7 +1,7 @@
 use std::vec;
 
 use chrono::{Days, Local};
-use log::info;
+use log::debug;
 use rusqlite::types::Value;
 use rusqlite::{Connection, OpenFlags, Result, Row, params, params_from_iter};
 use serde::{Deserialize, Serialize};
@@ -500,7 +500,7 @@ pub async fn db_get_articles(app_handle: AppHandle, filters: ArticleFilters) -> 
 #[tauri::command]
 #[specta::specta]
 pub async fn db_read_article(app_handle: AppHandle, item_id: i64, read: bool) -> bool {
-  info!("Mark as read: {item_id}, {read}");
+  debug!("Mark as read: {item_id}, {read}");
 
   let result = app_handle.db(|db| -> Result<()> {
     let mut stmt = db.prepare("UPDATE articles SET unread = ?2 WHERE id = ?1")?;
@@ -546,7 +546,7 @@ pub async fn db_read_article(app_handle: AppHandle, item_id: i64, read: bool) ->
 #[specta::specta]
 pub async fn db_read_all(app_handle: AppHandle, seed_id: Option<i64>) -> bool {
   let sid = seed_id.unwrap_or_default();
-  info!("Read all: {sid}");
+  debug!("Read all: {sid}");
 
   let result = app_handle.db(|db| -> Result<()> {
     let (sql, params) = if sid > 0 {
