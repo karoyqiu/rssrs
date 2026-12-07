@@ -3,7 +3,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use chrono::{DateTime, Days, Local};
 use log::{debug, info, warn};
 use reqwest::{
-  Proxy,
+  Proxy, Url,
   header::{CONTENT_TYPE, REFERER},
 };
 use rss::{Channel, Item};
@@ -82,6 +82,22 @@ fn get_data(app_handle: &AppHandle) -> Result<(ProxySettings, GenericSettings, V
   Ok((proxy, generic, seeds))
 }
 
+fn normalize_guid(value: &str) -> String {
+  let Ok(mut url) = Url::parse(value) else {
+    return value.to_owned();
+  };
+  if !matches!(url.scheme(), "http" | "https") {
+    return value.to_owned();
+  }
+
+  if url.path().starts_with("//") {
+    // Leading empty path segments are equivalent for Article deduplication.
+    let path = format!("/{}", url.path().trim_start_matches('/'));
+    url.set_path(&path);
+  }
+  url.to_string()
+}
+
 fn insert_items(app_handle: &AppHandle, seed_id: i64, items: &Vec<Item>) -> Result<()> {
   app_handle.db_mut(|db| -> Result<()> {
     let tx = db.transaction()?;
@@ -115,11 +131,7 @@ fn insert_items(app_handle: &AppHandle, seed_id: i64, items: &Vec<Item>) -> Resu
       };
 
       for item in items {
-        let guid = if let Some(guid) = &item.guid {
-          Some(guid.value.clone())
-        } else {
-          None
-        };
+        let guid = item.guid.as_ref().map(|guid| normalize_guid(&guid.value));
 
         if let Some(date) = &item.pub_date {
           let date = DateTime::parse_from_rfc2822(date.as_str())?;
@@ -245,6 +257,46 @@ async fn fetch(
   info!("Fetched {}", &seed.name);
 
   Ok(())
+}
+
+#[cfg(test)]
+mod guid_tests {
+  use super::normalize_guid;
+
+  #[test]
+  fn normalizes_http_urls_and_only_collapses_leading_path_slashes() {
+    for (input, expected) in [
+      ("https://example.com//a/b", "https://example.com/a/b"),
+      (
+        "https://example.com///a//b///",
+        "https://example.com/a//b///",
+      ),
+      ("https://example.com/a//b", "https://example.com/a//b"),
+      ("https://example.com///", "https://example.com/"),
+      ("HTTP://EXAMPLE.COM:80/a/../b", "http://example.com/b"),
+      ("https://EXAMPLE.COM:443", "https://example.com/"),
+      (
+        "https://example.com///%7euser/%2f?next=//b&x=1#//c",
+        "https://example.com/%7euser/%2f?next=//b&x=1#//c",
+      ),
+      (
+        "https://example.com//a%3Fb%23c",
+        "https://example.com/a%3Fb%23c",
+      ),
+      ("https://example.com/a b", "https://example.com/a%20b"),
+      (r"https://example.com/a\b", "https://example.com/a/b"),
+      ("opaque-guid", "opaque-guid"),
+      ("/relative//path", "/relative//path"),
+      ("//example.com/a", "//example.com/a"),
+      ("ftp://EXAMPLE.COM//a", "ftp://EXAMPLE.COM//a"),
+      ("https://[invalid", "https://[invalid"),
+      ("", ""),
+    ] {
+      let normalized = normalize_guid(input);
+      assert_eq!(normalized, expected, "{input}");
+      assert_eq!(normalize_guid(&normalized), normalized, "{input}");
+    }
+  }
 }
 
 #[cfg(test)]
